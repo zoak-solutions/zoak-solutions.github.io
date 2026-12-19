@@ -403,12 +403,14 @@
       font-size: .85rem; transition: all .2s;
     }
     .tool-btn:hover { background: rgba(215,136,29,.2); }
+    .tool-btn:disabled { cursor: wait; opacity: .65; }
     .tool-result {
       border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 10px;
       padding: .75rem; font-size: .78rem; color: var(--color-text-secondary); white-space: pre-wrap;
       word-break: break-word; font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
       min-height: 64px;
     }
+    #traceResult { max-height: 18rem; overflow: auto; }
     .tool-meta { font-size: .75rem; color: var(--color-accent); }
     .aim-trainer-area {
       position: relative; height: 140px; border-radius: 12px;
@@ -1156,11 +1158,14 @@
 
         <div class="widget reveal reveal-delay-2">
           <div class="widget-title">Tracepath</div>
-          <div class="tool-form">
-            <button id="traceBtn" class="tool-btn" type="button">Run Trace</button>
-          </div>
-          <pre id="traceResult" class="tool-result">Run a quick network trace summary.</pre>
-          <div class="tool-meta">Queries Google DNS trace endpoints.</div>
+          <form id="traceForm" class="tool-form">
+            <input id="traceInput" class="tool-input" type="text" value="zoak.solutions"
+                   placeholder="IP address or domain" aria-label="IP address or domain to trace"
+                   autocapitalize="none" autocomplete="off" spellcheck="false">
+            <button id="traceBtn" class="tool-btn" type="submit" aria-describedby="traceHint">Run Trace</button>
+          </form>
+          <pre id="traceResult" class="tool-result" role="status">Trace the route to a public IP address or domain.</pre>
+          <div id="traceHint" class="tool-meta">Runs from a remote Globalping probe.</div>
         </div>
 
         <div class="widget reveal">
@@ -1175,10 +1180,10 @@
         <div class="widget reveal reveal-delay-1">
           <div class="widget-title">Speedtestr</div>
           <div class="tool-form">
-            <button id="speedBtn" class="tool-btn" type="button">Run Speed Test</button>
+            <button id="speedBtn" class="tool-btn" type="button" aria-describedby="speedHint">Run Speed Test</button>
           </div>
-          <pre id="speedResult" class="tool-result">Estimate download speed from this page.</pre>
-          <div class="tool-meta">Local-only fetch test.</div>
+          <pre id="speedResult" class="tool-result" role="status">Estimate download speed in Mbps.</pre>
+          <div id="speedHint" class="tool-meta">Each test downloads 5 MB from this site.</div>
         </div>
 
         <div class="widget reveal reveal-delay-2">
@@ -1888,17 +1893,77 @@
     };
     dnsBtn.addEventListener('click', runDns);
 
+    const traceInput = document.getElementById('traceInput');
     const traceBtn = document.getElementById('traceBtn');
     const traceResult = document.getElementById('traceResult');
-    traceBtn.addEventListener('click', async () => {
-      traceResult.textContent = 'Tracing network edge…';
+    const traceApi = 'https://api.globalping.io/v1/measurements';
+    const parseTraceTarget = (value) => {
+      const target = value.trim().replace(/\.$/, '');
+      if (!target || /[\s\\/?#@%]/.test(target)) return '';
       try {
-        const res = await fetchWithTimeout('https://trace.dns.google/trace');
-        if (!res.ok) throw new Error('Trace failed');
-        const text = await res.text();
-        traceResult.textContent = text.trim() || 'Trace complete, but no data returned.';
+        // Use the browser's host parser for IPv6 and internationalised domains.
+        if (target.includes(':')) {
+          const address = target.replace(/^\[(.*)\]$/, '$1');
+          return new URL(`https://[${address}]`).hostname.slice(1, -1);
+        }
+        const host = new URL(`https://${target}`).hostname;
+        // Reject shorthand or non-decimal IPv4 that the URL parser would rewrite.
+        if (/^[\d.]+$/.test(host)) return host === target ? host : '';
+        const labels = host.split('.');
+        const validLabel = label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
+        return host.length <= 253 && labels.length > 1 && labels.every(validLabel) ? host : '';
+      } catch {
+        return '';
+      }
+    };
+    const fetchTrace = async (url, options) => {
+      const res = await fetch(url, options);
+      if (res.status === 422) throw new Error('Globalping could not trace this target. Check the public IP address or domain.');
+      if (res.status === 429) throw new Error('Trace limit reached. Please try again later.');
+      if (!res.ok) throw new Error(`Trace unavailable (${res.status}). Please try again later.`);
+      return res.json();
+    };
+    document.getElementById('traceForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (traceBtn.disabled) return;
+      const target = parseTraceTarget(traceInput.value);
+      if (!target) {
+        traceResult.textContent = 'Enter a valid IP address or domain.';
+        traceInput.focus();
+        return;
+      }
+      traceBtn.disabled = true;
+      traceResult.textContent = `Tracing the route to ${target}…`;
+      try {
+        const signal = AbortSignal.timeout(45_000);
+        const { id } = await fetchTrace(traceApi, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'traceroute', target, limit: 1 }),
+          signal,
+        });
+        if (!id) throw new Error('Could not start the trace.');
+        const url = `${traceApi}/${encodeURIComponent(id)}`;
+        let trace;
+        do {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          trace = await fetchTrace(url, { signal });
+        } while (trace.status === 'in-progress');
+
+        const { probe, result } = trace.results?.[0] || {};
+        const output = result?.rawOutput?.trim();
+        if (result?.status === 'failed') throw new Error(`Trace to ${target} failed. ${output || 'Please try again.'}`);
+        if (!output) throw new Error('No trace data returned. Please try again.');
+        const origin = [probe?.city, probe?.country].filter(Boolean).join(', ') || 'Globalping';
+        traceResult.textContent = `${origin} → ${target}\n${output}`;
       } catch (err) {
-        traceResult.textContent = err?.message || 'Trace unavailable in this browser. Try again later.';
+        if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+          traceResult.textContent = 'Trace timed out. Please try again.';
+        } else {
+          traceResult.textContent = err.name === 'Error' ? err.message : 'Trace unavailable. Please try again later.';
+        }
+      } finally {
+        traceBtn.disabled = false;
       }
     });
 
@@ -1935,19 +2000,21 @@
 
     const speedBtn = document.getElementById('speedBtn');
     const speedResult = document.getElementById('speedResult');
+    const SPEED_TEST_BYTES = 5_000_000;
     speedBtn.addEventListener('click', async () => {
-      speedResult.textContent = 'Testing download speed…';
+      speedBtn.disabled = true;
+      speedResult.textContent = 'Downloading 5 MB…';
       try {
-        const baseUrl = window.location.href.split('#')[0];
-        const url = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}speedtest=${Date.now()}`;
+        const url = `assets/speedtest-5mb.bin?t=${Date.now()}`;
         const start = performance.now();
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(120_000) });
         if (!res.ok) throw new Error('Fetch failed');
         const buf = await res.arrayBuffer();
         const elapsed = (performance.now() - start) / 1000;
+        if (buf.byteLength !== SPEED_TEST_BYTES || elapsed <= 0) throw new Error('Invalid speed test sample');
         const mbps = (buf.byteLength * 8) / (elapsed * 1e6);
         const lines = [
-          `Downloaded ${Math.round(buf.byteLength / 1024)} KB in ${elapsed.toFixed(2)}s`,
+          `Downloaded 5 MB in ${elapsed.toFixed(3)}s`,
           `Estimated throughput: ${mbps.toFixed(2)} Mbps`,
         ];
         if (navigator.connection?.downlink) {
@@ -1956,6 +2023,8 @@
         speedResult.textContent = lines.join('\n');
       } catch (err) {
         speedResult.textContent = 'Speed test unavailable. Please try again later.';
+      } finally {
+        speedBtn.disabled = false;
       }
     });
 
