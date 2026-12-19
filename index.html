@@ -410,8 +410,57 @@
       word-break: break-word; font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
       min-height: 64px;
     }
-    #traceResult { max-height: 18rem; overflow: auto; }
     .tool-meta { font-size: .75rem; color: var(--color-accent); }
+    #speedWidget { font-variant-numeric: tabular-nums; }
+    #speedWidget .tool-form { align-items: center; justify-content: space-between; }
+    #speedHint, #traceHint { color: var(--color-text-secondary); }
+    .ping-strip, .speed-reading {
+      display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+      font-size: .82rem; color: var(--color-text-secondary);
+    }
+    #speedPing { display: block; font-size: 1rem; color: var(--color-text-primary); }
+    .ping-court {
+      flex: 1; max-width: 62%; height: 52px; position: relative; overflow: hidden;
+      border-radius: 8px; border: 1px solid var(--color-border);
+      background: repeating-linear-gradient(var(--color-border) 0 4px, transparent 4px 8px)
+        center / 2px 100% no-repeat var(--color-surface);
+    }
+    .ping-court::before, .ping-court::after {
+      content: ''; position: absolute; width: 4px; height: 17px; border-radius: 2px;
+      top: 50%; transform: translateY(-50%); background: var(--color-primary);
+    }
+    .ping-court::before { left: 6px; }
+    .ping-court::after { right: 6px; background: var(--color-info); }
+    .ping-ball {
+      position: absolute; width: 8px; height: 8px; top: 50%; left: 50%;
+      border-radius: 50%; background: var(--color-text-primary); transform: translate(-50%, -50%);
+    }
+    .speed-reading strong { color: var(--color-text-primary); }
+    .speed-track {
+      height: 8px; background: var(--color-border); margin-top: .25rem;
+      border-radius: 8px; overflow: hidden;
+    }
+    .speed-track span {
+      display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(0);
+      background: var(--color-primary);
+    }
+    #speedAverage .speed-track span { background: var(--color-info); }
+    #speedPeak .speed-track span { background: var(--color-success); }
+    #speedProgress { width: 100%; height: .55rem; accent-color: var(--color-primary); }
+    @media (prefers-reduced-motion: no-preference) {
+      .speed-track span { transition: transform .18s linear; }
+      .ping-court.active .ping-ball { animation: volley var(--rally, 1.6s) linear infinite; }
+      .ping-court.active::before { animation: paddle-left var(--rally, 1.6s) ease-in-out infinite; }
+      .ping-court.active::after { animation: paddle-right var(--rally, 1.6s) ease-in-out infinite; }
+    }
+    @keyframes volley {
+      0%, 100% { left: 14px; top: 64%; }
+      33.33% { top: 8%; }
+      50% { left: calc(100% - 14px); top: 36%; }
+      83.33% { top: 92%; }
+    }
+    @keyframes paddle-left { 0%, 100% { top: 64%; } 40% { top: 30%; } }
+    @keyframes paddle-right { 0%, 100% { top: 70%; } 50% { top: 36%; } }
     .aim-trainer-area {
       position: relative; height: 140px; border-radius: 12px;
       background: radial-gradient(circle at top left, rgba(215,136,29,.18), rgba(26,26,26,.25));
@@ -1157,15 +1206,15 @@
         </div>
 
         <div class="widget reveal reveal-delay-2">
-          <div class="widget-title">Tracepath</div>
+          <div class="widget-title">Tracepath · HTTPS</div>
           <form id="traceForm" class="tool-form">
             <input id="traceInput" class="tool-input" type="text" value="zoak.solutions"
-                   placeholder="IP address or domain" aria-label="IP address or domain to trace"
+                   placeholder="IP address or domain" aria-label="IP address or domain to check"
                    autocapitalize="none" autocomplete="off" spellcheck="false">
-            <button id="traceBtn" class="tool-btn" type="submit" aria-describedby="traceHint">Run Trace</button>
+            <button id="traceBtn" class="tool-btn" type="submit" aria-describedby="traceHint">Check HTTPS</button>
           </form>
-          <pre id="traceResult" class="tool-result" role="status">Trace the route to a public IP address or domain.</pre>
-          <div id="traceHint" class="tool-meta">Runs from a remote Globalping probe.</div>
+          <pre id="traceResult" class="tool-result" role="status">Time an HTTPS request from this browser.</pre>
+          <div id="traceHint" class="tool-meta">The destination must support HTTPS. Browsers can’t show individual router hops.</div>
         </div>
 
         <div class="widget reveal">
@@ -1177,13 +1226,30 @@
           <pre id="mailResult" class="tool-result">Parsed headers will appear here.</pre>
         </div>
 
-        <div class="widget reveal reveal-delay-1">
+        <div class="widget reveal reveal-delay-1" id="speedWidget">
           <div class="widget-title">Speedtestr</div>
           <div class="tool-form">
             <button id="speedBtn" class="tool-btn" type="button" aria-describedby="speedHint">Run Speed Test</button>
+            <span id="speedHint" class="tool-meta">100 MB per test</span>
           </div>
-          <pre id="speedResult" class="tool-result" role="status">Estimate download speed in Mbps.</pre>
-          <div id="speedHint" class="tool-meta">Each test downloads 5 MB from this site.</div>
+          <div class="ping-strip">
+            <div>HTTPS ping<strong id="speedPing">— ms</strong></div>
+            <div id="pingCourt" class="ping-court" aria-hidden="true"><span class="ping-ball"></span></div>
+          </div>
+          <div id="speedLive">
+            <div class="speed-reading"><span id="speedLiveLabel">Live</span><strong>— Mbps</strong></div>
+            <div class="speed-track" aria-hidden="true"><span></span></div>
+          </div>
+          <div id="speedAverage">
+            <div class="speed-reading">Average<strong>— Mbps</strong></div>
+            <div class="speed-track" aria-hidden="true"><span></span></div>
+          </div>
+          <div id="speedPeak">
+            <div class="speed-reading">Peak<strong>— Mbps</strong></div>
+            <div class="speed-track" aria-hidden="true"><span></span></div>
+          </div>
+          <progress id="speedProgress" aria-label="Download progress" max="100" value="0" hidden></progress>
+          <pre id="speedResult" class="tool-result" role="status">Measure download speed from this site.</pre>
         </div>
 
         <div class="widget reveal reveal-delay-2">
@@ -1896,7 +1962,6 @@
     const traceInput = document.getElementById('traceInput');
     const traceBtn = document.getElementById('traceBtn');
     const traceResult = document.getElementById('traceResult');
-    const traceApi = 'https://api.globalping.io/v1/measurements';
     const parseTraceTarget = (value) => {
       const target = value.trim().replace(/\.$/, '');
       if (!target || /[\s\\/?#@%]/.test(target)) return '';
@@ -1916,12 +1981,13 @@
         return '';
       }
     };
-    const fetchTrace = async (url, options) => {
-      const res = await fetch(url, options);
-      if (res.status === 422) throw new Error('Globalping could not trace this target. Check the public IP address or domain.');
-      if (res.status === 429) throw new Error('Trace limit reached. Please try again later.');
-      if (!res.ok) throw new Error(`Trace unavailable (${res.status}). Please try again later.`);
-      return res.json();
+    const timeRequest = async (url, signal) => {
+      const start = performance.now();
+      const response = await fetch(url, {
+        method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit',
+        referrerPolicy: 'no-referrer', signal,
+      });
+      return { start, elapsed: performance.now() - start, status: response.status };
     };
     document.getElementById('traceForm').addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -1933,35 +1999,31 @@
         return;
       }
       traceBtn.disabled = true;
-      traceResult.textContent = `Tracing the route to ${target}…`;
+      traceResult.textContent = `Checking HTTPS on ${target}…`;
       try {
-        const signal = AbortSignal.timeout(45_000);
-        const { id } = await fetchTrace(traceApi, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'traceroute', target, limit: 1 }),
-          signal,
-        });
-        if (!id) throw new Error('Could not start the trace.');
-        const url = `${traceApi}/${encodeURIComponent(id)}`;
-        let trace;
-        do {
-          await new Promise(resolve => setTimeout(resolve, 1000));
-          trace = await fetchTrace(url, { signal });
-        } while (trace.status === 'in-progress');
-
-        const { probe, result } = trace.results?.[0] || {};
-        const output = result?.rawOutput?.trim();
-        if (result?.status === 'failed') throw new Error(`Trace to ${target} failed. ${output || 'Please try again.'}`);
-        if (!output) throw new Error('No trace data returned. Please try again.');
-        const origin = [probe?.city, probe?.country].filter(Boolean).join(', ') || 'Globalping';
-        traceResult.textContent = `${origin} → ${target}\n${output}`;
-      } catch (err) {
-        if (err.name === 'TimeoutError' || err.name === 'AbortError') {
-          traceResult.textContent = 'Trace timed out. Please try again.';
-        } else {
-          traceResult.textContent = err.name === 'Error' ? err.message : 'Trace unavailable. Please try again later.';
+        const host = target.includes(':') ? `[${target}]` : target;
+        const url = `https://${host}/`;
+        const { start, elapsed, status } = await timeRequest(url, AbortSignal.timeout(10_000));
+        const lines = [`This browser → ${target}`, `HTTPS response in ${elapsed.toFixed(1)} ms`];
+        // Cross-origin responses can hide the HTTP status and detailed timings.
+        if (status) lines.push(`HTTP ${status}`);
+        // A HEAD request can resolve before its Resource Timing entry is published.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const timing = performance.getEntriesByName(url, 'resource').find(entry => entry.startTime >= start);
+        if (timing?.requestStart) {
+          const addPhase = (name, from, to) => {
+            if (to > from && from > 0) lines.push(`${name} ${(to - from).toFixed(1)} ms`);
+          };
+          addPhase('DNS lookup', timing.domainLookupStart, timing.domainLookupEnd);
+          addPhase('Connection', timing.connectStart, timing.secureConnectionStart || timing.connectEnd);
+          addPhase('TLS handshake', timing.secureConnectionStart, timing.connectEnd);
+          addPhase('Request to first byte', timing.requestStart, timing.responseStart);
         }
+        traceResult.textContent = lines.join('\n');
+      } catch (err) {
+        traceResult.textContent = err.name === 'TimeoutError'
+          ? `HTTPS request to ${target} timed out.`
+          : `Couldn’t check ${target}. HTTPS may be unavailable or blocked by your browser.`;
       } finally {
         traceBtn.disabled = false;
       }
@@ -2000,31 +2062,130 @@
 
     const speedBtn = document.getElementById('speedBtn');
     const speedResult = document.getElementById('speedResult');
-    const SPEED_TEST_BYTES = 5_000_000;
+    const speedProgress = document.getElementById('speedProgress');
+    const speedLiveLabel = document.getElementById('speedLiveLabel');
+    const speedPing = document.getElementById('speedPing');
+    const pingCourt = document.getElementById('pingCourt');
+    const speedBars = ['speedLive', 'speedAverage', 'speedPeak'].map(id => {
+      const row = document.getElementById(id);
+      return { label: row.querySelector('strong'), fill: row.querySelector('.speed-track span') };
+    });
+    const SPEED_TEST_BYTES = 100_000_000;
+    const SPEED_FILE_BYTES = 5_000_000;
+    const toMbps = (bytes, ms) => ms > 0 ? (bytes * 8) / (ms * 1000) : 0;
+    const drawSpeedBars = (live, average, peak) => {
+      const scale = Math.max(5, Math.ceil(peak / 5) * 5);
+      [live, average, peak].forEach((rate, index) => {
+        const { label, fill } = speedBars[index];
+        label.textContent = `${rate.toFixed(2)} Mbps`;
+        fill.style.transform = `scaleX(${rate / scale})`;
+      });
+    };
+
+    let speedController = null;
     speedBtn.addEventListener('click', async () => {
-      speedBtn.disabled = true;
-      speedResult.textContent = 'Downloading 5 MB…';
+      if (speedController) {
+        speedController.abort();
+        return;
+      }
+      speedController = new AbortController();
+      const { signal } = speedController;
+      speedBtn.textContent = 'Stop Test';
+      speedLiveLabel.textContent = 'Live';
+      speedPing.textContent = '— ms';
+      pingCourt.classList.add('active');
+      speedProgress.value = 0;
+      speedProgress.hidden = false;
+      speedResult.setAttribute('aria-busy', 'true');
+      speedResult.textContent = 'Starting 100 MB download…';
+      drawSpeedBars(0, 0, 0);
+
+      // Measure browser round trips separately from the download bytes.
+      let pingTimer;
+      const ping = async () => {
+        try {
+          const { elapsed } = await timeRequest('favicon.ico', signal);
+          if (signal.aborted) return;
+          speedPing.textContent = `${elapsed.toFixed(1)} ms`;
+          pingCourt.style.setProperty('--rally', `${Math.min(3000, 1200 + elapsed * 3)}ms`);
+        } catch {
+          if (signal.aborted) return;
+          speedPing.textContent = '— ms';
+        }
+        pingTimer = setTimeout(ping, 1000);
+      };
+
+      const run = Date.now();
+      const start = performance.now();
+      const samples = [{ time: start, bytes: 0 }];
+      let nextFile = 0;
+      let bytes = 0;
+      let peak = 0;
+      let lastData = start;
+      let timedOut = false;
+      const updateSpeed = () => {
+        const now = performance.now();
+        // Live speed uses the last second of data. All bars share the same scale.
+        while (samples.length > 1 && samples[1].time <= now - 1000) samples.shift();
+        const first = samples[0];
+        const live = toMbps(bytes - first.bytes, now - first.time);
+        samples.push({ time: now, bytes });
+        peak = Math.max(peak, live);
+        drawSpeedBars(live, toMbps(bytes, now - start), peak);
+        speedProgress.value = bytes / 1e6;
+        speedResult.textContent = `${(bytes / 1e6).toFixed(1)} of 100 MB · ${((now - start) / 1000).toFixed(1)} s`;
+        if (now - lastData > 30_000) {
+          timedOut = true;
+          speedController.abort();
+        }
+      };
+
+      // Stream 20 uncached transfers with four in flight, without buffering 100 MB.
+      const download = async () => {
+        while (nextFile < SPEED_TEST_BYTES / SPEED_FILE_BYTES) {
+          const url = `assets/speedtest-5mb.bin?t=${run}-${nextFile++}`;
+          const res = await fetch(url, { cache: 'no-store', signal });
+          if (!res.ok) throw new Error('Download failed');
+          const reader = res.body.getReader();
+          let fileBytes = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            fileBytes += value.byteLength;
+            if (fileBytes > SPEED_FILE_BYTES) throw new Error('Unexpected file size');
+            bytes += value.byteLength;
+            lastData = performance.now();
+          }
+          if (fileBytes !== SPEED_FILE_BYTES) throw new Error('Incomplete download');
+        }
+      };
+
+      ping();
+      const timer = setInterval(updateSpeed, 200);
       try {
-        const url = `assets/speedtest-5mb.bin?t=${Date.now()}`;
-        const start = performance.now();
-        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(120_000) });
-        if (!res.ok) throw new Error('Fetch failed');
-        const buf = await res.arrayBuffer();
+        await Promise.all(Array.from({ length: 4 }, download));
+        if (bytes !== SPEED_TEST_BYTES || signal.aborted) throw new Error('Incomplete test');
+        updateSpeed();
         const elapsed = (performance.now() - start) / 1000;
-        if (buf.byteLength !== SPEED_TEST_BYTES || elapsed <= 0) throw new Error('Invalid speed test sample');
-        const mbps = (buf.byteLength * 8) / (elapsed * 1e6);
-        const lines = [
-          `Downloaded 5 MB in ${elapsed.toFixed(3)}s`,
-          `Estimated throughput: ${mbps.toFixed(2)} Mbps`,
-        ];
+        const lines = [`Downloaded 100 MB in ${elapsed.toFixed(2)} s`];
         if (navigator.connection?.downlink) {
-          lines.push(`Navigator downlink: ${navigator.connection.downlink} Mbps`);
+          lines.push(`Browser estimate: ${navigator.connection.downlink} Mbps`);
         }
         speedResult.textContent = lines.join('\n');
-      } catch (err) {
-        speedResult.textContent = 'Speed test unavailable. Please try again later.';
+      } catch {
+        if (timedOut) speedResult.textContent = 'Download stalled. Please try again.';
+        else if (signal.aborted) speedResult.textContent = `Stopped after ${(bytes / 1e6).toFixed(1)} MB.`;
+        else speedResult.textContent = 'Download incomplete. Please try again.';
       } finally {
-        speedBtn.disabled = false;
+        speedController.abort();
+        speedController = null;
+        clearInterval(timer);
+        clearTimeout(pingTimer);
+        pingCourt.classList.remove('active');
+        speedProgress.hidden = true;
+        speedLiveLabel.textContent = 'Last second';
+        speedResult.setAttribute('aria-busy', 'false');
+        speedBtn.textContent = 'Run Speed Test';
       }
     });
 
